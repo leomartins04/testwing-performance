@@ -1,0 +1,338 @@
+{% extends "layout.html" %}
+
+{% block content %}
+<div class="container mt-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <img src="{{ url_for('static', filename='images/logo.png') }}" alt="TestWing Logo" style="height: 40px;">
+            <span class="ms-2 fs-4 fw-bold">TestWing Dashboard</span>
+        </div>
+        <div>
+            <span class="me-3">{{ username }} (Time {{ team }})</span>
+            <a href="{{ url_for('logout') }}" class="btn btn-outline-danger btn-sm">Sair</a>
+        </div>
+    </div>
+
+    <!-- Página monitor_build-->
+    {% if build_info and build_info.status == 'STARTED' %}
+    <div class="dashboard-card mb-4">
+        <h5>Execução Atual</h5>
+        <div class="d-flex align-items-center mb-2">
+            <div class="me-3">
+                <strong>Build #{{ build_info.build_number }}</strong> - {{ build_info.job_name }}
+            </div>
+            <div class="me-3">
+                Status: 
+                <span class="badge bg-warning">EM ANDAMENTO</span>
+            </div>
+            {% if build_info.url %}
+            <a href="{{ build_info.url }}" target="_blank" class="btn btn-sm btn-outline-primary">
+                Ver no Jenkins
+            </a>
+            {% endif %}
+        </div>
+        <div class="progress mb-2" style="height: 8px;">
+            <div class="progress-bar progress-bar-striped progress-bar-animated" style="width: 100%"></div>
+        </div>
+        <p class="text-muted small mb-0">A página será atualizada automaticamente quando o teste for concluído</p>
+    </div>
+    {% endif %}
+
+    <!-- Página Dashboard -->
+    <div class="dashboard-card">
+        <h4>Executar Teste de Performance</h4>
+        
+        <form method="GET" action="{{ url_for('dashboard') }}" id="historyForm" style="display: none;">
+            <input type="hidden" name="script" id="historyScript">
+        </form>
+        
+        <form method="POST" action="{{ url_for('dashboard') }}" id="testForm" class="mt-4" onsubmit="return handleFormSubmit()">
+            <div class="mb-3">
+                <label for="script" class="form-label">Selecione o Script</label>
+                <select class="form-select" id="script" name="script" required {% if build_info and build_info.status == 'STARTED' %}disabled{% endif %}
+                        onchange="updateHistory(this.value)">
+                    <option value="" selected disabled>Selecione um script...</option>
+                    {% for category, script_list in scripts.items() %}
+                        <optgroup label="{{ category }}">
+                            {% for script in script_list %}
+                                <option value="{{ script }}" {% if selected_script == script %}selected{% endif %}>{{ script }}</option>
+                            {% endfor %}
+                        </optgroup>
+                    {% endfor %}
+                </select>
+            </div>
+            
+            <button type="submit" class="btn btn-primary btn-testwing w-100" {% if build_info and build_info.status == 'STARTED' %}disabled{% endif %}>
+                {% if build_info and build_info.status == 'STARTED' %}
+                    Teste em Andamento...
+                {% else %}
+                    Executar Teste
+                {% endif %}
+            </button>
+        </form>
+    </div>
+    
+    <!-- Quadro histórico de métricas de performance (gráficos) -->
+    {% if metricas_historicas and metricas_historicas|length > 0 %}
+    <div class="dashboard-card mt-4">
+        <h5>Histórico de Métricas - {{ selected_script }}</h5>
+        <div class="row">
+            <!-- Tempo de Resposta P90 -->
+            <div class="col-md-4">
+                <h6 class="chart-title">Tempo de Resposta P90 (ms)</h6>
+                <div class="metric-chart">
+                    <canvas id="responseTimeChart"></canvas>
+                </div>
+            </div>
+            
+            <!-- Throughput -->
+            <div class="col-md-4">
+                <h6 class="chart-title">Throughput (req/s)</h6>
+                <div class="metric-chart">
+                    <canvas id="throughputChart"></canvas>
+                </div>
+            </div>
+            
+            <!-- Taxa de Erros -->
+            <div class="col-md-4">
+                <h6 class="chart-title">Taxa de Erros (%)</h6>
+                <div class="metric-chart">
+                    <canvas id="errorRateChart"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Quadro com métricas da Última execução -->
+    {% if metricas_historicas and metricas_historicas|length > 0 %}
+    <div class="dashboard-card mt-4">
+        <h5>Última Execução - {{ selected_script }}</h5>
+        <div class="table-responsive">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th rowspan="2" class="align-middle">Data/Hora</th>
+                        <th rowspan="2" class="align-middle">Build #</th>
+                        <th rowspan="2" class="align-middle">Resultado</th>
+                        <th rowspan="2" class="align-middle">Requisições</th>
+                        <th rowspan="2" class="align-middle">Erros (%)</th>
+                        <th colspan="3" class="text-center">Tempo de resposta (ms)</th>
+                        <th rowspan="2" class="align-middle">Throughput (req/s)</th>
+                    </tr>
+                    <tr>
+                        <th class="text-center">Min.</th>
+                        <th class="text-center">P90</th>
+                        <th class="text-center">Max.</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>{{ metricas_historicas[0].start_time|datetime }}</td>
+                        <td>{{ metricas_historicas[0].build_number }}</td>
+                        <td>
+                            <span class="badge bg-{% if metricas_historicas[0].result == 'SUCCESS' %}success{% else %}danger{% endif %}">
+                                {{ metricas_historicas[0].result }}
+                            </span>
+                        </td>
+                        <td>{{ metricas_historicas[0].total_requests }}</td>
+                        <td class="{% if metricas_historicas[0].error_rate > 5 %}text-danger fw-bold{% endif %}">{{ metricas_historicas[0].error_rate }}%</td>
+                        <td>{{ metricas_historicas[0].response_time_min }}</td>
+                        <td>{{ metricas_historicas[0].response_time_p90 }}</td>
+                        <td>{{ metricas_historicas[0].response_time_max }}</td>
+                        <td>{{ metricas_historicas[0].throughput }}</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Quadro com métricas das Últimas execuções -->
+    {% if metricas_historicas and metricas_historicas|length > 1 %}
+    <div class="dashboard-card mt-4">
+        <h5>Histórico de Execuções - {{ selected_script }}</h5>
+        <div class="table-responsive">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th rowspan="2" class="align-middle">Data/Hora</th>
+                        <th rowspan="2" class="align-middle">Build #</th>
+                        <th rowspan="2" class="align-middle">Resultado</th>
+                        <th rowspan="2" class="align-middle">Requisições</th>
+                        <th rowspan="2" class="align-middle">Erros (%)</th>
+                        <th colspan="3" class="text-center">Tempo de resposta (ms)</th>
+                        <th rowspan="2" class="align-middle">Throughput (req/s)</th>
+                    </tr>
+                    <tr>
+                        <th class="text-center">Min.</th>
+                        <th class="text-center">P90</th>
+                        <th class="text-center">Max.</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for metrica in metricas_historicas[1:] %}
+                    <tr>
+                        <td>{{ metrica.start_time|datetime }}</td>
+                        <td>{{ metrica.build_number }}</td>
+                        <td>
+                            <span class="badge bg-{% if metrica.result == 'SUCCESS' %}success{% else %}danger{% endif %}">
+                                {{ metrica.result }}
+                            </span>
+                        </td>
+                        <td>{{ metrica.total_requests }}</td>
+                        <td class="{% if metrica.error_rate > 5 %}text-danger fw-bold{% endif %}">{{ metrica.error_rate }}%</td>
+                        <td>{{ metrica.response_time_min }}</td>
+                        <td>{{ metrica.response_time_p90 }}</td>
+                        <td>{{ metrica.response_time_max }}</td>
+                        <td>{{ metrica.throughput }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}    
+</div>
+
+<script>
+    function updateHistory(script) {
+        if (script) {
+            document.getElementById('historyScript').value = script;
+            document.getElementById('historyForm').submit();
+        }
+    }
+
+    function handleFormSubmit() {
+        const btn = document.querySelector('#testForm button[type="submit"]');
+        const scriptSelect = document.getElementById('script');
+        
+        if ('{{ build_info and build_info.status == "STARTED" }}' === 'True') {
+            alert('Já existe um teste em andamento.');
+            return false;
+        }
+        
+        if (!scriptSelect.value) {
+            alert('Por favor, selecione um script para executar.');
+            return false;
+        }
+        
+        btn.disabled = true;
+        btn.innerHTML = 'Iniciando Teste...';
+        return true;
+    }
+
+    // Gráficos
+    document.addEventListener('DOMContentLoaded', function() {
+        {% if metricas_historicas and metricas_historicas|length > 0 %}
+        const buildNumbers = [
+            {% for metrica in metricas_historicas %}
+                {{ metrica.build_number }}{% if not loop.last %},{% endif %}
+            {% endfor %}
+        ].reverse();
+        
+        const responseTimeData = [
+            {% for metrica in metricas_historicas %}
+                {{ metrica.response_time_p90 }}{% if not loop.last %},{% endif %}
+            {% endfor %}
+        ].reverse();
+        
+        const throughputData = [
+            {% for metrica in metricas_historicas %}
+                {{ metrica.throughput }}{% if not loop.last %},{% endif %}
+            {% endfor %}
+        ].reverse();
+        
+        const errorRateData = [
+            {% for metrica in metricas_historicas %}
+                {{ metrica.error_rate }}{% if not loop.last %},{% endif %}
+            {% endfor %}
+        ].reverse();
+        
+        const chartOptions = {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    callbacks: {
+                        label: function(context) {
+                            return `${context.dataset.label}: ${context.raw.toFixed(2)}`;
+                        }
+                    }
+                }
+            },
+            scales: {
+                x: {
+                    title: { display: true, text: 'Build #' }
+                },
+                y: { beginAtZero: true }
+            }
+        };
+        
+        // Gráfico de Tempo de Resposta
+        new Chart(document.getElementById('responseTimeChart'), {
+            type: 'line',
+            data: {
+                labels: buildNumbers,
+                datasets: [{
+                    label: 'Tempo de Resposta P90 (ms)',
+                    data: responseTimeData,
+                    borderColor: '#2196F3',
+                    backgroundColor: 'rgba(33, 150, 243, 0.1)',
+                    borderWidth: 2,
+                    tension: 0.3,
+                    fill: true
+                }]
+            },
+            options: chartOptions
+        });
+        
+        // Gráfico de Throughput
+        new Chart(document.getElementById('throughputChart'), {
+            type: 'line',
+            data: {
+                labels: buildNumbers,
+                datasets: [{
+                    label: 'Throughput (req/s)',
+                    data: throughputData,
+                    borderColor: '#FF9800',
+                    backgroundColor: 'rgba(255, 152, 0, 0.1)',
+                    borderWidth: 2,
+                    tension: 0.3,
+                    fill: true
+                }]
+            },
+            options: chartOptions
+        });
+        
+        // Gráfico de Taxa de Erros
+        new Chart(document.getElementById('errorRateChart'), {
+            type: 'line',
+            data: {
+                labels: buildNumbers,
+                datasets: [{
+                    label: 'Taxa de Erros (%)',
+                    data: errorRateData,
+                    borderColor: '#F44336',
+                    backgroundColor: 'rgba(244, 67, 54, 0.1)',
+                    borderWidth: 2,
+                    tension: 0.3,
+                    fill: true
+                }]
+            },
+            options: {
+                ...chartOptions,
+                scales: { y: { beginAtZero: true, max: 100 } }
+            }
+        });
+        {% endif %}
+
+        {% if build_info and build_info.status == 'STARTED' %}
+        setTimeout(function() {
+            window.location.reload();
+        }, 5000);
+        {% endif %}
+    });
+</script>
+{% endblock %}

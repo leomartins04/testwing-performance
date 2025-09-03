@@ -1,0 +1,40 @@
+{% set selected_script = build_info.job_name %}
+{% extends "layout.html" %}
+
+{% block content %}
+<div class="container mt-4">
+    <div class="dashboard-card">
+        <h4>Monitorando Execução do Teste</h4>
+        
+        <div class="d-flex align-items-center mb-2">
+            <div class="me-3">
+                <strong>Build #{{ build_info.build_number }}</strong> - {{ build_info.job_name }}
+            </div>
+            <div class="me-3">
+                Status: 
+                <span class="badge bg-warning">EM ANDAMENTO</span>
+            </div>
+            {% if build_info.url %}
+            <a href="{{ build_info.url }}" target="_blank" class="btn btn-sm btn-outline-primary">
+                Ver no Jenkins
+            </a>
+            {% endif %}
+        </div>
+        
+        <div class="progress mb-2" style="height: 8px;">
+            <div class="progress-bar progress-bar-striped progress-bar-animated" style="width: 100%"></div>
+        </div>
+        
+        <p class="text-muted small mb-3">A página será atualizada automaticamente quando o teste for concluído</p>
+        
+        <a href="{{ url_for('dashboard') }}" class="btn btn-secondary">Voltar ao Dashboard</a>
+    </div>
+</div>
+
+<script>
+    //Pooling para atualiza a página a cada 5 segundos
+    setTimeout(function() {
+        window.location.reload();
+    }, 5000);
+</script>
+{% endblock %}
